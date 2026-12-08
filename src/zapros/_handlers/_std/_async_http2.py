@@ -544,7 +544,7 @@ class AsyncHttp2Connection(AsyncHttpConnection):
                         self._connection_terminated = True
                         terminated_now = True
                 else:
-                    events = cast(deque[H2Event], self.h2.receive_data(data))
+                    events = cast(list[H2Event], self.h2.receive_data(data))
                     for event in events:
                         if is_h2_connection_event(event):
                             # TODO: handle other connection-level events
