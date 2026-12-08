@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from logging import getLogger
 from typing import TYPE_CHECKING, AsyncIterator, Callable, Union, cast
 
@@ -209,7 +210,7 @@ class AsyncHttp2Connection(AsyncHttpConnection):
         self._closed = False
         self._connection_terminated = False
 
-        self.events: dict[int, list[H2StreamEvent]] = {}
+        self.events: dict[int, deque[H2StreamEvent]] = {}
 
         # Caps in-flight streams to the peer's SETTINGS_MAX_CONCURRENT_STREAMS.
         # Refreshed from RemoteSettingsChanged; 100 matches the common server
@@ -353,7 +354,7 @@ class AsyncHttp2Connection(AsyncHttpConnection):
                     # Stream IDs exhausted; the connection is unusable for new requests.
                     self._connection_terminated = True
                     raise ConnectionError("HTTP/2 connection has no available stream ids") from e
-                self.events[stream_id] = []
+                self.events[stream_id] = deque()
                 self.h2.send_headers(stream_id, headers, end_stream=end_stream)
                 data = self.h2.data_to_send()
             if data:
@@ -543,7 +544,7 @@ class AsyncHttp2Connection(AsyncHttpConnection):
                         self._connection_terminated = True
                         terminated_now = True
                 else:
-                    events = cast(list[H2Event], self.h2.receive_data(data))
+                    events = cast(deque[H2Event], self.h2.receive_data(data))
                     for event in events:
                         if is_h2_connection_event(event):
                             # TODO: handle other connection-level events
@@ -600,7 +601,7 @@ class AsyncHttp2Connection(AsyncHttpConnection):
             async with self.state_lock:
                 queue = self.events.get(stream_id)
                 if queue:
-                    return queue.pop(0)
+                    return queue.popleft()
                 if queue is None:
                     # Our queue was removed (stream reset/closed locally).
                     raise ConnectionError(f"HTTP/2 stream {stream_id} is closed")
