@@ -21,12 +21,15 @@ class ProxyMiddleware(BaseMiddleware, AsyncBaseMiddleware):
         # 1. Pick proxy from env (respect scheme)
         scheme = request.url.protocol[:-1].lower()
 
-        proxy_url = (
-            os.environ.get(f"{scheme}_proxy")
-            or os.environ.get(f"{scheme.upper()}_PROXY")
-            or os.environ.get("ALL_PROXY")
-            or os.environ.get("all_proxy")
-        )
+        if scheme == "http" and "REQUEST_METHOD" in os.environ:
+            # Under CGI, a client's "Proxy:" request header becomes HTTP_PROXY
+            # ("httpoxy"), so only trust a lowercase http_proxy. The exact-case
+            # key match also skips it on Windows, where env names are case-insensitive.
+            scheme_proxy = next((value for key, value in os.environ.items() if key == "http_proxy"), None)
+        else:
+            scheme_proxy = os.environ.get(f"{scheme}_proxy") or os.environ.get(f"{scheme.upper()}_PROXY")
+
+        proxy_url = scheme_proxy or os.environ.get("ALL_PROXY") or os.environ.get("all_proxy")
 
         if not proxy_url:
             return None
@@ -36,7 +39,10 @@ class ProxyMiddleware(BaseMiddleware, AsyncBaseMiddleware):
         if no_proxy:
             host = request.url.host
             for entry in [e.strip() for e in no_proxy.split(",") if e.strip()]:
-                if entry == "*" or host == entry or host.endswith(entry.lstrip(".")):
+                if entry == "*":
+                    return None
+                domain = entry.lstrip(".")
+                if host == domain or host.endswith("." + domain):
                     return None
 
         # 3. Parse proxy URL (string → parse)

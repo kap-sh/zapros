@@ -1,3 +1,6 @@
+import sys
+
+import pytest
 from pywhatwgurl import URL
 
 from zapros import Request, Response
@@ -279,3 +282,61 @@ def test_proxy_already_set_in_context(monkeypatch):
     mock.verify()
     proxy_url = request.context.get("network", {}).get("proxy", {}).get("url")
     assert str(proxy_url) == "http://custom-proxy.local:9090/"
+
+
+def _env_proxy_for(url: str) -> object:
+    router = MockRouter()
+    mock = ZaprosMock().respond(Response(status=200)).once().mount(router)
+    proxy_handler = ProxyMiddleware(MockMiddleware(router))
+
+    request = Request(URL(url), "GET")
+    proxy_handler.handle(request)
+
+    mock.verify()
+    return request.context.get("network", {}).get("proxy", {}).get("url")
+
+
+def test_cgi_ignores_uppercase_http_proxy(monkeypatch):
+    # httpoxy: under CGI, a client's "Proxy:" header becomes HTTP_PROXY
+    monkeypatch.setenv("REQUEST_METHOD", "GET")
+    monkeypatch.setenv("HTTP_PROXY", "http://attacker.example:8080")
+
+    assert _env_proxy_for("http://example.com/path") is None
+
+
+def test_cgi_falls_back_to_all_proxy(monkeypatch):
+    monkeypatch.setenv("REQUEST_METHOD", "GET")
+    monkeypatch.setenv("HTTP_PROXY", "http://attacker.example:8080")
+    monkeypatch.setenv("ALL_PROXY", "http://proxy.local:8080")
+
+    assert str(_env_proxy_for("http://example.com/path")) == "http://proxy.local:8080/"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="env var names are case-insensitive on Windows")
+def test_cgi_keeps_lowercase_http_proxy(monkeypatch):
+    monkeypatch.setenv("REQUEST_METHOD", "GET")
+    monkeypatch.setenv("http_proxy", "http://proxy.local:8080")
+
+    assert str(_env_proxy_for("http://example.com/path")) == "http://proxy.local:8080/"
+
+
+def test_cgi_keeps_uppercase_https_proxy(monkeypatch):
+    monkeypatch.setenv("REQUEST_METHOD", "GET")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.local:8080")
+
+    assert str(_env_proxy_for("https://example.com/path")) == "http://proxy.local:8080/"
+
+
+def test_no_proxy_domain_matches_subdomain(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://proxy.local:8080")
+    monkeypatch.setenv("NO_PROXY", "example.com")
+
+    assert _env_proxy_for("http://sub.example.com/path") is None
+
+
+def test_no_proxy_does_not_match_partial_label(monkeypatch):
+    monkeypatch.setenv("http_proxy", "http://proxy.local:8080")
+    monkeypatch.setenv("NO_PROXY", "example.com,.other.com")
+
+    assert str(_env_proxy_for("http://badexample.com/path")) == "http://proxy.local:8080/"
+    assert str(_env_proxy_for("http://badother.com/path")) == "http://proxy.local:8080/"
