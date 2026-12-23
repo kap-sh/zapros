@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.30.0](https://github.com/kap-sh/zapros/compare/v0.29.0...v0.30.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* do not lose connection slots when requests are cancelled ([3ad1da6](https://github.com/kap-sh/zapros/commit/3ad1da6d009ea32b1759c4583bb79cddd85d57a1))
+* **security:** ignore HTTP_PROXY under CGI and match NO_PROXY on domain boundaries ([dde1cb9](https://github.com/kap-sh/zapros/commit/dde1cb9bb08de3d427e278874b00945664c02d7f))
+
 ## [0.29.0](https://github.com/kap-sh/zapros/compare/v0.28.0...v0.29.0) (2026-12-14)
 
 
