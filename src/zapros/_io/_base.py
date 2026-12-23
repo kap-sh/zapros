@@ -10,6 +10,10 @@ class BaseNetworkStream(Protocol):
     @abstractmethod
     def write_all(self, data: bytes, timeout: float | None = None) -> int: ...
     def close(self) -> None: ...
+    def abort(self) -> None:
+        """Close the stream without waiting for the peer; unsent data may be lost."""
+        self.close()
+
     def start_tls(
         self,
         *,
@@ -43,6 +47,10 @@ class AsyncBaseNetworkStream(Protocol):
         return self
 
     async def close(self) -> None: ...
+    async def abort(self) -> None:
+        """Close the stream without waiting for the peer; unsent data may be lost."""
+        await self.close()
+
     def selected_alpn_protocol(self) -> Literal["http/1.1", "h2"] | None:
         return None
 

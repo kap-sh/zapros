@@ -170,7 +170,11 @@ class Http1Connection(HttpConnection):
             return
         self._closed = True
         try:
-            self.stream.close()
+            if self.h11.their_state in (h11.SEND_RESPONSE, h11.SEND_BODY):
+                # The exchange was cut short, so nothing still unsent is worth waiting for.
+                self.stream.abort()
+            else:
+                self.stream.close()
         except Exception:
             pass
 

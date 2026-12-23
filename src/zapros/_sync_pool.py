@@ -3,9 +3,10 @@ from __future__ import annotations
 import time
 from collections import deque
 from dataclasses import dataclass
+from threading import Lock
 
 from ._base_pool import IdlePoolConnection, PoolConnection, PoolKey
-from threading import Lock, Semaphore
+from threading import Semaphore
 
 
 @dataclass
@@ -52,6 +53,8 @@ class Http1ConnectionPool:
         self._max_idle_per_host = max_idle_per_host if max_idle_per_host is not None else 10
         self._max_age = max_idle_seconds if max_idle_seconds is not None else 30.0
 
+        # A plain lock even in async code: waiting for an async lock can be cancelled, and a cancelled
+        # release would lose the connection slot. Never suspend while holding it.
         self._lock = Lock()
         self._states: dict[PoolKey, HostState] = {}
         self._closed = False
@@ -159,10 +162,12 @@ class Http1ConnectionPool:
         """
         state = self._get_state(key)
         sem = state.semaphore
-        sem.acquire()
-        release_sem = True
+        release_sem = False
 
         try:
+            sem.acquire()
+            release_sem = True
+
             conn, to_close = self._take_idle_connection(
                 key,
                 time.monotonic(),

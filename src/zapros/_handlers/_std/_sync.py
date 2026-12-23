@@ -582,22 +582,23 @@ class StdNetworkHandler(BaseHandler):
                     connect_timeout=min_with_optionals(connect_timeout, remaining_timeout_or_raise(deadline)),
                 )
 
-                old_is_http2 = is_http2
-                is_http2 = not isinstance(conn, Http1Connection)
-                if is_http2:
+                # `is_http2` tells the cleanup below whether we hold an HTTP/1 slot, so change it along with the slot.
+                if not isinstance(conn, Http1Connection):
+                    if not is_http2:
+                        # if we reserved a slot for an HTTP/1 connection but ended up with an HTTP/2 connection, release
+                        # the reservation since HTTP/2 connections aren't pooled in the same way
+                        self._http1_pool.release_reservation(key)
+                    is_http2 = True
+
                     conn = cast(
                         Http2Connection,
                         http2_pool.register(key, cast(Http2Connection, conn)),
                     )
-
-                    if not old_is_http2:
-                        # if we reserved a slot for an HTTP/1 connection but ended up with an HTTP/2 connection, release
-                        # the reservation since HTTP/2 connections aren't pooled in the same way
-                        self._http1_pool.release_reservation(key)
-                elif old_is_http2:
+                elif is_http2:
                     # if we originally haven't reserved a slot for an HTTP/1
                     # connection but ended up with one, reserve one
                     self._http1_pool.acquire_reservation(key)
+                    is_http2 = False
 
                 response = conn.send_request(
                     request,

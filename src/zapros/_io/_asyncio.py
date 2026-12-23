@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Callable, Literal, Optional, TypeVar, cast
 
+from typing_extensions import override
+
 from zapros._constants import DEFAULT_READ_SIZE, default_ssl_context
 
 from .._handlers._exc_map import (
@@ -156,6 +158,13 @@ class AsyncIOStream(AsyncBaseNetworkStream):
             await self._writer.wait_closed()
         except Exception:
             pass
+
+    @override
+    async def abort(self) -> None:
+        # Closing a transport first flushes unsent data (and, over TLS, waits for the peer's reply), which can
+        # take forever if the peer has stopped responding.
+        self._writer.transport.abort()
+        await self.close()
 
     async def start_tls(self, *, server_hostname: str | None = None) -> AsyncBaseNetworkStream:
         assert self._upgrade_ssl_context is not None

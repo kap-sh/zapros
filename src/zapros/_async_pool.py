@@ -3,9 +3,10 @@ from __future__ import annotations
 import time
 from collections import deque
 from dataclasses import dataclass
+from threading import Lock
 
 from ._base_pool import AsyncIdlePoolConnection, AsyncPoolConnection, PoolKey
-from ._compat import AnyLock, AnySemaphore
+from ._compat import AnySemaphore
 
 
 @dataclass
@@ -52,12 +53,14 @@ class AsyncHttp1ConnectionPool:
         self._max_idle_per_host = max_idle_per_host if max_idle_per_host is not None else 10
         self._max_age = max_idle_seconds if max_idle_seconds is not None else 30.0
 
-        self._lock = AnyLock()
+        # A plain lock even in async code: waiting for an async lock can be cancelled, and a cancelled
+        # release would lose the connection slot. Never suspend while holding it.
+        self._lock = Lock()
         self._states: dict[PoolKey, HostState] = {}
         self._closed = False
 
     async def _get_state(self, key: PoolKey) -> HostState:
-        async with self._lock:
+        with self._lock:
             state = self._states.get(key)
             if state is None:
                 state = HostState(semaphore=AnySemaphore(self._max_connections_per_host))
@@ -67,7 +70,7 @@ class AsyncHttp1ConnectionPool:
             return state
 
     async def _release_state_ref(self, key: PoolKey, state: HostState) -> None:
-        async with self._lock:
+        with self._lock:
             if self._states.get(key) is not state:
                 return
 
@@ -86,7 +89,7 @@ class AsyncHttp1ConnectionPool:
     ) -> tuple[AsyncPoolConnection | None, list[AsyncPoolConnection]]:
         stale: list[AsyncPoolConnection] = []
 
-        async with self._lock:
+        with self._lock:
             if self._closed:
                 raise RuntimeError("Pool is closed")
 
@@ -123,7 +126,7 @@ class AsyncHttp1ConnectionPool:
             to_close:
                 Connections removed from the idle pool and needing close().
         """
-        async with self._lock:
+        with self._lock:
             if self._closed:
                 return False, [conn]
 
@@ -159,10 +162,12 @@ class AsyncHttp1ConnectionPool:
         """
         state = await self._get_state(key)
         sem = state.semaphore
-        await sem.acquire()
-        release_sem = True
+        release_sem = False
 
         try:
+            await sem.acquire()
+            release_sem = True
+
             conn, to_close = await self._take_idle_connection(
                 key,
                 time.monotonic(),
@@ -225,7 +230,7 @@ class AsyncHttp1ConnectionPool:
         Closes all idle connections in the pool and prevents new connections
         from being added.
         """
-        async with self._lock:
+        with self._lock:
             if self._closed:
                 return
 
@@ -249,7 +254,7 @@ class AsyncHttp2ConnectionPool:
     """
 
     def __init__(self) -> None:
-        self._lock = AnyLock()
+        self._lock = Lock()
         self._conns: dict[PoolKey, AsyncPoolConnection] = {}
         self._closed = False
 
@@ -262,7 +267,7 @@ class AsyncHttp2ConnectionPool:
         one.
         """
         stale: AsyncPoolConnection | None = None
-        async with self._lock:
+        with self._lock:
             conn = self._conns.get(key)
             if conn is None:
                 return None
@@ -290,7 +295,7 @@ class AsyncHttp2ConnectionPool:
         """
         to_close: AsyncPoolConnection | None = None
         winner: AsyncPoolConnection | None = None
-        async with self._lock:
+        with self._lock:
             if self._closed:
                 to_close = conn
             else:
@@ -318,13 +323,13 @@ class AsyncHttp2ConnectionPool:
         If another connection has already replaced conn at this key, the
         replacement is left alone. The given conn is always closed.
         """
-        async with self._lock:
+        with self._lock:
             if self._conns.get(key) is conn:
                 del self._conns[key]
         await _close_quietly(conn)
 
     async def close_all(self) -> None:
-        async with self._lock:
+        with self._lock:
             if self._closed:
                 return
             self._closed = True

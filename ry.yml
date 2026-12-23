@@ -249,12 +249,8 @@ targets:
   - input: src/zapros/_async_pool.py
     output: src/zapros/_sync_pool.py
     rules:
-      - match: '\bfrom ._compat import AnyLock\b'
-        replace: 'from threading import Lock'
-      - match: '\bfrom ._compat import AnyLock, AnySemaphore\b'
-        replace: 'from threading import Lock, Semaphore'
-      - match: '\bAnyLock\b'
-        replace: 'Lock'
+      - match: '\bfrom ._compat import AnySemaphore\b'
+        replace: 'from threading import Semaphore'
       - match: '\bAnySemaphore\b'
         replace: 'Semaphore'
 

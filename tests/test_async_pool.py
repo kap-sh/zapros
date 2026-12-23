@@ -37,7 +37,7 @@ def pool():
 
 
 async def get_state(pool: AsyncHttp1ConnectionPool, key):
-    async with pool._lock:
+    with pool._lock:
         return pool._states.get(key)
 
 
